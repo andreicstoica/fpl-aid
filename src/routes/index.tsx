@@ -14,6 +14,7 @@ export const Route = createFileRoute("/")({
 
 		const headers = request?.headers ?? new Headers();
 		const session = await auth.api.getSession({ headers });
+
 		if (!session?.user) {
 			// Clear any stale dashboard data when a user signs out so the query
 			// cache doesn't leak the last authenticated response.

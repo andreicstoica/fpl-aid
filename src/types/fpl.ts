@@ -106,6 +106,22 @@ export interface FplTeamPick {
 	multiplier: number;
 }
 
+export interface FplEntryHistoryEvent {
+	event: number;
+	event_transfers: number;
+	event_transfers_cost: number;
+	value: number;
+	bank: number;
+	chipPlayed?: string | null;
+}
+
+export interface FplTransfer {
+	event: number;
+	element_in: number;
+	element_out: number;
+	time: string;
+}
+
 export interface FplRosterPlayer {
 	id: number;
 	name: string;

@@ -13,14 +13,56 @@ import {
 import type {
 	FplBootstrapPlayer,
 	FplDashboardData,
+	FplEntryHistoryEvent,
 	FplManagerStats,
 	FplRosterPlayer,
 	FplTeamPick,
+	FplTransfer,
 	LeagueComparison,
 } from "@/types/fpl";
 import { auth } from "@/utils/auth";
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const MAX_STACKED_FREE_TRANSFERS = 5;
+
+function calculateFreeTransfersAvailable({
+	historyEvents,
+	lastCompletedEvent,
+}: {
+	historyEvents: FplEntryHistoryEvent[];
+	lastCompletedEvent: number | null;
+}): number {
+	if (!lastCompletedEvent || lastCompletedEvent < 1) {
+		return 1;
+	}
+
+	const orderedEvents = historyEvents
+		.filter(
+			(event) =>
+				event.event > 0 && event.event <= lastCompletedEvent,
+		)
+		.sort((a, b) => a.event - b.event);
+
+	let freeTransfers = 1;
+
+	for (const event of orderedEvents) {
+		const transfersUsed = Number.isFinite(event.event_transfers)
+			? event.event_transfers
+			: 0;
+		const unusedTransfers = Math.max(0, freeTransfers - transfersUsed);
+		freeTransfers = Math.min(MAX_STACKED_FREE_TRANSFERS, unusedTransfers + 1);
+
+		const chip =
+			typeof event.chipPlayed === "string"
+				? event.chipPlayed.toLowerCase().replace(/[\s_-]/g, "")
+				: null;
+		if (chip === "wildcard" || chip === "freehit") {
+			freeTransfers = 1;
+		}
+	}
+
+	return freeTransfers;
+}
 
 export const Route = createFileRoute("/api/fpl-dashboard")({
 	server: {
@@ -72,24 +114,41 @@ export const Route = createFileRoute("/api/fpl-dashboard")({
 						return Response.json(dashboardCache as FplDashboardData);
 					}
 
-					const [bootstrapResponse, teamResponse, leagueResponse] =
-						await Promise.all([
-							fetch("https://fantasy.premierleague.com/api/bootstrap-static/"),
-							fetch(
-								`https://fantasy.premierleague.com/api/entry/${fplTeamId}/`,
-							),
-							fetch(
-								`https://fantasy.premierleague.com/api/leagues-classic/${fplLeagueId}/standings/`,
-							),
-						]);
+					const [
+						bootstrapResponse,
+						teamResponse,
+						leagueResponse,
+						historyResponse,
+						transfersResponse,
+					] = await Promise.all([
+						fetch("https://fantasy.premierleague.com/api/bootstrap-static/"),
+						fetch(`https://fantasy.premierleague.com/api/entry/${fplTeamId}/`),
+						fetch(
+							`https://fantasy.premierleague.com/api/leagues-classic/${fplLeagueId}/standings/`,
+						),
+						fetch(
+							`https://fantasy.premierleague.com/api/entry/${fplTeamId}/history/`,
+						),
+						fetch(
+							`https://fantasy.premierleague.com/api/entry/${fplTeamId}/transfers/`,
+						),
+					]);
 
-					if (!bootstrapResponse.ok || !teamResponse.ok || !leagueResponse.ok) {
+					if (
+						!bootstrapResponse.ok ||
+						!teamResponse.ok ||
+						!leagueResponse.ok ||
+						!historyResponse.ok ||
+						!transfersResponse.ok
+					) {
 						throw new Error("Failed to fetch from FPL API");
 					}
 
 					const bootstrapData = await bootstrapResponse.json();
 					const teamData = await teamResponse.json();
 					const leagueData = await leagueResponse.json();
+					const historyData = await historyResponse.json();
+					const transfersData = await transfersResponse.json();
 
 					const currentEvent =
 						teamData?.current_event ??
@@ -128,10 +187,61 @@ export const Route = createFileRoute("/api/fpl-dashboard")({
 
 					const roster: FplRosterPlayer[] = buildRoster({ picks, players });
 
+					const historyEvents: FplEntryHistoryEvent[] = Array.isArray(
+						historyData?.current,
+					)
+						? historyData.current.map((event: Record<string, unknown>) => ({
+								event: (event.event as number) || 0,
+								event_transfers: (event.event_transfers as number) || 0,
+								event_transfers_cost: (event.event_transfers_cost as number) || 0,
+								value: (event.value as number) || 0,
+								bank: (event.bank as number) || 0,
+								chipPlayed: (event.chipPlayed ?? event.chip ?? event.chip_played) as string | null | undefined,
+							}))
+						: [];
+
+					const eventsList = Array.isArray(bootstrapData?.events) ? bootstrapData.events : [];
+
+					const currentEventMeta = eventsList.find(
+						(event: Record<string, unknown>) => event?.is_current === true,
+					);
+					const nextEventMeta = eventsList.find(
+						(event: Record<string, unknown>) => event?.is_next === true,
+					);
+
+					const lastCompletedEvent = currentEventMeta?.id ?? currentEvent ?? null;
+
+					const upcomingEvent = nextEventMeta?.id ?? (lastCompletedEvent ? lastCompletedEvent + 1 : null);
+
+					const freeTransfersAvailable = calculateFreeTransfersAvailable({
+						historyEvents,
+						lastCompletedEvent,
+					});
+
+					const transfers: FplTransfer[] = Array.isArray(transfersData)
+						? transfersData
+								.map((transfer: Record<string, unknown>) => ({
+									event: (transfer.event as number) || 0,
+									element_in: (transfer.element_in as number) || 0,
+									element_out: (transfer.element_out as number) || 0,
+									time: (transfer.time as string) || "",
+								}))
+								.filter((transfer) => transfer.event > 0)
+						: [];
+
+					const transfersForUpcomingWeek = upcomingEvent
+						? transfers.filter((transfer) => transfer.event === upcomingEvent).length
+						: 0;
+
+					const transfersRemaining = Math.max(
+						0,
+						freeTransfersAvailable - transfersForUpcomingWeek,
+					);
+
 					const manager: FplManagerStats = {
 						totalPoints: teamData.summary_overall_points || 0,
-						currentGameweek: currentEvent,
-						transfersRemaining: teamData.transfers?.limit || 0,
+						currentGameweek: upcomingEvent ?? currentEvent,
+						transfersRemaining,
 						bankBalance: (teamData.last_deadline_bank || 0) / 10, // Convert from 0.1 units
 						squadValue: (teamData.last_deadline_value || 0) / 10, // Convert from 0.1 units
 					};
