@@ -1,10 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-import { auth } from "@/utils/auth";
 
-type AuthSession = Awaited<ReturnType<typeof auth.api.getSession>>;
+type AuthInstance = typeof import("@/utils/auth")["auth"];
+type AuthSession = Awaited<ReturnType<AuthInstance["api"]["getSession"]>>;
+
+async function resolveAuth() {
+	const { auth } = await import("@/utils/auth");
+	return auth;
+}
 
 async function getSessionFromHeaders(headers: Headers | HeadersInit) {
+	const auth = await resolveAuth();
 	return auth.api.getSession({ headers });
 }
 

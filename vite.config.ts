@@ -9,12 +9,9 @@ import viteReact from '@vitejs/plugin-react'
 import viteTsConfigPaths from 'vite-tsconfig-paths'
 import tailwindcss from '@tailwindcss/vite'
 import { nitroV2Plugin } from '@tanstack/nitro-v2-vite-plugin'
-import neon from './neon-vite-plugin.ts'
 
-const config = defineConfig(({ mode }) => ({
+const config = defineConfig({
   plugins: [
-    // Only include Neon plugin in development (it's for creating claimable databases)
-    ...(mode === 'development' ? [neon] : []),
     // this is the plugin that enables path aliases
     viteTsConfigPaths({
       projects: ['./tsconfig.json'],
@@ -27,6 +24,6 @@ const config = defineConfig(({ mode }) => ({
     }),
     viteReact(),
   ],
-}))
+})
 
 export default config
