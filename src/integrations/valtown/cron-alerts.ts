@@ -38,13 +38,15 @@ function toSha256Hex(input: string) {
 	return createHash("sha256").update(input).digest("hex");
 }
 
+const encoder = new TextEncoder();
+
 function safeEqualStrings(expected: string, provided: string) {
-	const expectedBuffer = Buffer.from(expected);
-	const providedBuffer = Buffer.from(provided);
-	if (expectedBuffer.length !== providedBuffer.length) {
+	const expectedBytes = encoder.encode(expected);
+	const providedBytes = encoder.encode(provided);
+	if (expectedBytes.length !== providedBytes.length) {
 		return false;
 	}
-	return timingSafeEqual(expectedBuffer, providedBuffer);
+	return timingSafeEqual(expectedBytes, providedBytes);
 }
 
 export function verifyWebhookAuthorization(

@@ -8,7 +8,7 @@ import type {
 	FplRosterPlayer,
 	FplTeamPick,
 } from "@/types/fpl";
-import { auth } from "@/utils/auth";
+import { getSession } from "@/utils/auth-server";
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
@@ -17,9 +17,7 @@ export const Route = createFileRoute("/api/fpl-roster")({
 		handlers: {
 			GET: async ({ request }) => {
 				try {
-					const session = await auth.api.getSession({
-						headers: request.headers,
-					});
+					const session = await getSession(request);
 
 					if (!session?.user) {
 						return Response.json({ error: "Unauthorized" }, { status: 401 });

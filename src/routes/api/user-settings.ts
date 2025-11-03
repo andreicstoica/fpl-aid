@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { auth } from "@/utils/auth";
+import { getSession } from "@/utils/auth-server";
 import { getUserFplData } from "@/utils/user-fpl";
 
 export const Route = createFileRoute("/api/user-settings")({
@@ -8,9 +8,7 @@ export const Route = createFileRoute("/api/user-settings")({
 			GET: async ({ request }) => {
 				try {
 					// Get current session
-					const session = await auth.api.getSession({
-						headers: request.headers,
-					});
+					const session = await getSession(request);
 
 					if (!session?.user) {
 						return Response.json({ error: "Unauthorized" }, { status: 401 });

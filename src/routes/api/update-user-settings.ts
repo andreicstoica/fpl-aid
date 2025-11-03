@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/index";
 import { userTeamData } from "@/db/schema";
-import { auth } from "@/utils/auth";
+import { getSession } from "@/utils/auth-server";
 
 export const Route = createFileRoute("/api/update-user-settings")({
 	server: {
@@ -10,9 +10,7 @@ export const Route = createFileRoute("/api/update-user-settings")({
 			POST: async ({ request }: { request: Request }) => {
 				try {
 					// Get current session
-					const session = await auth.api.getSession({
-						headers: request.headers,
-					});
+					const session = await getSession(request);
 
 					if (!session?.user) {
 						return Response.json({ error: "Unauthorized" }, { status: 401 });
