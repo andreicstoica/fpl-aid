@@ -20,10 +20,10 @@ import type {
 	FplTransfer,
 	LeagueComparison,
 } from "@/types/fpl";
-import { auth } from "@/utils/auth";
+import { getSession } from "@/utils/auth-server";
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
-const MAX_STACKED_FREE_TRANSFERS = 5;
+const MAX_STACKED_FREE_TRANSFERS = 2;
 
 function calculateFreeTransfersAvailable({
 	historyEvents,
@@ -37,10 +37,7 @@ function calculateFreeTransfersAvailable({
 	}
 
 	const orderedEvents = historyEvents
-		.filter(
-			(event) =>
-				event.event > 0 && event.event <= lastCompletedEvent,
-		)
+		.filter((event) => event.event > 0 && event.event <= lastCompletedEvent)
 		.sort((a, b) => a.event - b.event);
 
 	let freeTransfers = 1;
@@ -69,9 +66,7 @@ export const Route = createFileRoute("/api/fpl-dashboard")({
 		handlers: {
 			GET: async ({ request }) => {
 				try {
-					const session = await auth.api.getSession({
-						headers: request.headers,
-					});
+					const session = await getSession(request);
 
 					if (!session?.user) {
 						return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -193,25 +188,58 @@ export const Route = createFileRoute("/api/fpl-dashboard")({
 						? historyData.current.map((event: Record<string, unknown>) => ({
 								event: (event.event as number) || 0,
 								event_transfers: (event.event_transfers as number) || 0,
-								event_transfers_cost: (event.event_transfers_cost as number) || 0,
+								event_transfers_cost:
+									(event.event_transfers_cost as number) || 0,
 								value: (event.value as number) || 0,
 								bank: (event.bank as number) || 0,
-								chipPlayed: (event.chipPlayed ?? event.chip ?? event.chip_played) as string | null | undefined,
+								chipPlayed: (event.chipPlayed ??
+									event.chip ??
+									event.chip_played) as string | null | undefined,
 							}))
 						: [];
 
-					const eventsList = Array.isArray(bootstrapData?.events) ? bootstrapData.events : [];
+					const eventsList = Array.isArray(bootstrapData?.events)
+						? bootstrapData.events
+						: [];
 
 					const currentEventMeta = eventsList.find(
 						(event: Record<string, unknown>) => event?.is_current === true,
-					);
+					) as Record<string, unknown> | undefined;
+					const previousEventMeta = eventsList.find(
+						(event: Record<string, unknown>) => event?.is_previous === true,
+					) as Record<string, unknown> | undefined;
 					const nextEventMeta = eventsList.find(
 						(event: Record<string, unknown>) => event?.is_next === true,
-					);
+					) as Record<string, unknown> | undefined;
 
-					const lastCompletedEvent = currentEventMeta?.id ?? currentEvent ?? null;
+					const getEventId = (
+						event: Record<string, unknown> | undefined,
+					): number | null => (typeof event?.id === "number" ? event.id : null);
 
-					const upcomingEvent = nextEventMeta?.id ?? (lastCompletedEvent ? lastCompletedEvent + 1 : null);
+					const nextEventId = getEventId(nextEventMeta);
+					const currentEventIdFromMeta = getEventId(currentEventMeta);
+					const previousEventId = getEventId(previousEventMeta);
+
+					const lastCompletedEvent =
+						previousEventId ??
+						(currentEventMeta?.finished === true &&
+						currentEventIdFromMeta !== null
+							? currentEventIdFromMeta
+							: typeof currentEvent === "number"
+								? Math.max(0, currentEvent - 1)
+								: null);
+
+					let upcomingEvent =
+						nextEventId ??
+						currentEventIdFromMeta ??
+						(typeof currentEvent === "number" ? currentEvent : null);
+
+					if (
+						typeof upcomingEvent !== "number" &&
+						typeof lastCompletedEvent === "number"
+					) {
+						upcomingEvent = lastCompletedEvent + 1;
+					}
 
 					const freeTransfersAvailable = calculateFreeTransfersAvailable({
 						historyEvents,
@@ -229,9 +257,11 @@ export const Route = createFileRoute("/api/fpl-dashboard")({
 								.filter((transfer) => transfer.event > 0)
 						: [];
 
-					const transfersForUpcomingWeek = upcomingEvent
-						? transfers.filter((transfer) => transfer.event === upcomingEvent).length
-						: 0;
+					const transfersForUpcomingWeek =
+						typeof upcomingEvent === "number"
+							? transfers.filter((transfer) => transfer.event === upcomingEvent)
+									.length
+							: 0;
 
 					const transfersRemaining = Math.max(
 						0,

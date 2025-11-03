@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { SignIn } from "@/components/auth/SignIn";
 import { Dashboard } from "@/components/dashboard/Dashboard";
 import { authClient } from "@/utils/auth-client";
+import { getSession } from "@/utils/auth-server";
 
 export const Route = createFileRoute("/")({
 	component: App,
@@ -10,10 +11,7 @@ export const Route = createFileRoute("/")({
 		const request =
 			"request" in opts ? (opts as { request?: Request }).request : undefined;
 
-		const { auth } = await import("@/utils/auth");
-
-		const headers = request?.headers ?? new Headers();
-		const session = await auth.api.getSession({ headers });
+		const session = await getSession(request);
 
 		if (!session?.user) {
 			// Clear any stale dashboard data when a user signs out so the query
